@@ -1,29 +1,31 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useParams, useLocation } from "wouter";
 import { getExercise, Exercise, Item, Category } from "../lib/exercises";
-import { 
-  DndContext, 
-  DragOverlay, 
-  closestCenter, 
-  KeyboardSensor, 
-  PointerSensor, 
-  useSensor, 
+import {
+  DndContext,
+  DragOverlay,
+  closestCenter,
+  PointerSensor,
+  KeyboardSensor,
+  useSensor,
   useSensors,
   DragStartEvent,
   DragEndEvent,
+  useDroppable,
+  useDraggable,
 } from "@dnd-kit/core";
-import { useDroppable, useDraggable } from "@dnd-kit/core";
 import { Button } from "@/components/ui/button";
 import { ChevronLeft, Check, RefreshCw } from "lucide-react";
 import gsap from "gsap";
 import { motion, AnimatePresence } from "framer-motion";
+import { useToast } from "@/hooks/use-toast";
 
-// --- Subcomponents for DND ---
+// ─── Single draggable card (the current item shown to the user) ───────────────
 
-function DraggableItem({ item, placed }: { item: Item, placed?: boolean }) {
+function CurrentCard({ item }: { item: Item }) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id: item.id,
-    data: { type: 'Item', item }
+    data: { item },
   });
 
   return (
@@ -32,53 +34,99 @@ function DraggableItem({ item, placed }: { item: Item, placed?: boolean }) {
       {...listeners}
       {...attributes}
       className={`
-        p-4 bg-card border rounded-xl shadow-sm cursor-grab select-none
-        font-medium text-center transition-colors
-        ${isDragging ? 'opacity-0' : 'opacity-100 hover:border-primary'}
-        ${placed ? 'w-full text-sm p-3 border-dashed bg-background' : 'w-[200px] shrink-0'}
+        select-none cursor-grab active:cursor-grabbing
+        bg-card border-2 border-primary/40 rounded-2xl shadow-xl
+        px-8 py-6 text-center font-semibold text-lg leading-snug
+        max-w-sm w-full mx-auto transition-opacity
+        ${isDragging ? "opacity-0" : "opacity-100"}
       `}
-      style={{ touchAction: 'none' }}
+      style={{ touchAction: "none" }}
     >
       {item.text}
     </div>
   );
 }
 
-function DroppableCategory({ category, items, checkMode, results }: { category: Category, items: Item[], checkMode: boolean, results: Record<string, boolean> }) {
+// ─── Droppable category column ─────────────────────────────────────────────────
+
+function DroppableCategory({
+  category,
+  items,
+  showResults,
+  results,
+}: {
+  category: Category;
+  items: Item[];
+  showResults: boolean;
+  results: Record<string, boolean>;
+}) {
   const { isOver, setNodeRef } = useDroppable({
     id: category.id,
-    data: { type: 'Category', category }
+    data: { category },
   });
 
   return (
     <div
       ref={setNodeRef}
       className={`
-        flex-1 min-w-[250px] bg-card/50 border-2 rounded-2xl p-4 flex flex-col
+        flex-1 min-w-[200px] rounded-2xl border-2 flex flex-col
         transition-colors duration-200
-        ${isOver ? 'border-primary bg-primary/5' : 'border-border'}
+        ${isOver ? "border-primary bg-primary/8 scale-[1.02]" : "border-border bg-card/60"}
       `}
     >
-      <h3 className="font-bold text-center mb-4 pb-4 border-b border-border text-lg">
+      {/* Header */}
+      <div
+        className={`
+          py-3 px-4 rounded-t-xl text-center font-bold text-base border-b
+          ${isOver ? "bg-primary/10 border-primary/30" : "bg-card border-border"}
+        `}
+      >
         {category.label}
-      </h3>
-      <div className="flex-1 flex flex-col gap-3 min-h-[150px]">
-        {items.map(item => (
-          <div key={item.id} className="relative item-wrapper" data-item-id={item.id}>
-            <DraggableItem item={item} placed />
-            {checkMode && results[item.id] !== undefined && (
-              <div className={`
-                absolute -right-2 -top-2 w-6 h-6 rounded-full flex items-center justify-center text-white
-                ${results[item.id] ? 'bg-green-500' : 'bg-red-500'}
-              `}>
-                {results[item.id] ? '✓' : '✗'}
+      </div>
+
+      {/* Placed items */}
+      <div className="flex-1 flex flex-col gap-2 p-3 min-h-[120px]">
+        <AnimatePresence>
+          {items.map((item) => (
+            <motion.div
+              key={item.id}
+              initial={{ opacity: 0, scale: 0.7, y: -10 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              transition={{ type: "spring", stiffness: 400, damping: 28 }}
+              className="relative"
+              data-item-id={item.id}
+            >
+              <div
+                className={`
+                  rounded-xl border px-3 py-2 text-sm font-medium text-center transition-colors
+                  ${
+                    showResults
+                      ? results[item.id]
+                        ? "border-green-500 bg-green-500/10 text-green-700 dark:text-green-400"
+                        : "border-red-500 bg-red-500/10 text-red-700 dark:text-red-400"
+                      : "border-border bg-background"
+                  }
+                `}
+              >
+                {item.text}
               </div>
-            )}
-          </div>
-        ))}
+              {showResults && (
+                <span
+                  className={`
+                    absolute -right-2 -top-2 w-5 h-5 rounded-full flex items-center justify-center text-white text-xs font-bold
+                    ${results[item.id] ? "bg-green-500" : "bg-red-500"}
+                  `}
+                >
+                  {results[item.id] ? "✓" : "✗"}
+                </span>
+              )}
+            </motion.div>
+          ))}
+        </AnimatePresence>
+
         {items.length === 0 && (
-          <div className="flex-1 flex items-center justify-center text-muted-foreground text-sm font-medium border-2 border-dashed border-border/50 rounded-xl">
-            Sürükle
+          <div className="flex-1 flex items-center justify-center text-muted-foreground/50 text-sm font-medium border-2 border-dashed border-border/40 rounded-xl min-h-[80px]">
+            Buraya bırak
           </div>
         )}
       </div>
@@ -86,54 +134,31 @@ function DroppableCategory({ category, items, checkMode, results }: { category: 
   );
 }
 
-function PoolDroppable({ items }: { items: Item[] }) {
-  const { isOver, setNodeRef } = useDroppable({
-    id: 'pool',
-    data: { type: 'Pool' }
-  });
-
-  return (
-    <div 
-      ref={setNodeRef}
-      className={`
-        w-full min-h-[120px] p-6 border-2 border-dashed rounded-2xl flex flex-wrap gap-4 items-center justify-center
-        transition-colors
-        ${isOver ? 'border-primary bg-primary/5' : 'border-border bg-card/30'}
-      `}
-    >
-      <AnimatePresence>
-        {items.map((item, i) => (
-          <motion.div
-            key={item.id}
-            initial={{ opacity: 0, scale: 0.8 }}
-            animate={{ opacity: 1, scale: 1 }}
-            transition={{ delay: i * 0.05 }}
-          >
-            <DraggableItem item={item} />
-          </motion.div>
-        ))}
-      </AnimatePresence>
-      {items.length === 0 && (
-        <span className="text-muted-foreground font-medium">Tüm terimler yerleştirildi</span>
-      )}
-    </div>
-  );
-}
-
-// --- Main Page ---
+// ─── Main Play page ────────────────────────────────────────────────────────────
 
 export default function Play() {
   const { id } = useParams<{ id: string }>();
   const [, setLocation] = useLocation();
-  
+  const { toast } = useToast();
+
   const [exercise, setExercise] = useState<Exercise | null>(null);
+  const [shuffled, setShuffled] = useState<Item[]>([]);
   const [loading, setLoading] = useState(true);
-  
+
+  // Index of the currently shown card
+  const [currentIndex, setCurrentIndex] = useState(0);
+
+  // Map: itemId → categoryId  (placements so far)
+  const [placements, setPlacements] = useState<Record<string, string>>({});
+
+  // dnd overlay item
   const [activeItem, setActiveItem] = useState<Item | null>(null);
-  const [placements, setPlacements] = useState<Record<string, string>>({}); // itemId -> categoryId
-  
-  const [checkMode, setCheckMode] = useState(false);
-  const [results, setResults] = useState<Record<string, boolean>>({}); // itemId -> true/false
+
+  // result state
+  const [showResults, setShowResults] = useState(false);
+  const [results, setResults] = useState<Record<string, boolean>>({});
+
+  const cardRef = useRef<HTMLDivElement>(null);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -141,189 +166,261 @@ export default function Play() {
   );
 
   useEffect(() => {
-    if (id) {
-      getExercise(id).then(data => {
+    if (!id) return;
+    getExercise(id)
+      .then((data) => {
         if (data) {
-          // Shuffle items for the pool initially
-          const shuffledItems = [...data.items].sort(() => Math.random() - 0.5);
-          setExercise({ ...data, items: shuffledItems });
+          const s = [...data.items].sort(() => Math.random() - 0.5);
+          setExercise(data);
+          setShuffled(s);
+        } else {
+          toast({ title: "Bulunamadı", description: "Egzersiz bulunamadı", variant: "destructive" });
+          setLocation("/dashboard");
         }
-        setLoading(false);
-      });
-    }
+      })
+      .catch(() => {
+        toast({ title: "Hata", description: "Yüklenirken hata oluştu", variant: "destructive" });
+        setLocation("/dashboard");
+      })
+      .finally(() => setLoading(false));
   }, [id]);
 
-  const handleDragStart = (event: DragStartEvent) => {
-    const { active } = event;
-    setActiveItem(active.data.current?.item);
-    setCheckMode(false); // Reset check mode if user drags again
+  // Animate card entrance when currentIndex changes
+  useEffect(() => {
+    if (!cardRef.current) return;
+    gsap.fromTo(
+      cardRef.current,
+      { opacity: 0, y: -40, scale: 0.88 },
+      { opacity: 1, y: 0, scale: 1, duration: 0.42, ease: "back.out(1.4)" }
+    );
+  }, [currentIndex]);
+
+  const handleDragStart = (e: DragStartEvent) => {
+    setActiveItem(e.active.data.current?.item ?? null);
   };
 
-  const handleDragEnd = (event: DragEndEvent) => {
-    const { active, over } = event;
+  const handleDragEnd = (e: DragEndEvent) => {
     setActiveItem(null);
-
-    if (!over) return;
+    const { active, over } = e;
+    if (!over || !exercise) return;
 
     const itemId = active.id as string;
-    const dropId = over.id as string;
+    const catId = over.id as string;
 
-    setPlacements(prev => {
-      const newPlacements = { ...prev };
-      if (dropId === 'pool') {
-        delete newPlacements[itemId];
-      } else {
-        newPlacements[itemId] = dropId;
-      }
-      return newPlacements;
-    });
+    // Validate the drop target is actually a category
+    const isCategory = exercise.categories.some((c) => c.id === catId);
+    if (!isCategory) return;
+
+    // Animate card exit then advance
+    if (cardRef.current) {
+      gsap.to(cardRef.current, {
+        opacity: 0,
+        scale: 0.75,
+        y: 30,
+        duration: 0.25,
+        ease: "power2.in",
+        onComplete: () => {
+          setPlacements((prev) => ({ ...prev, [itemId]: catId }));
+          setCurrentIndex((i) => i + 1);
+        },
+      });
+    } else {
+      setPlacements((prev) => ({ ...prev, [itemId]: catId }));
+      setCurrentIndex((i) => i + 1);
+    }
   };
 
   const handleCheck = () => {
     if (!exercise) return;
-    
+
     const newResults: Record<string, boolean> = {};
     let correctCount = 0;
-    
-    exercise.items.forEach(item => {
+
+    shuffled.forEach((item) => {
       const placedCatId = placements[item.id];
       const isCorrect = placedCatId === item.correctCategoryId;
       newResults[item.id] = isCorrect;
       if (isCorrect) correctCount++;
     });
-    
-    setResults(newResults);
-    setCheckMode(true);
 
-    // GSAP Animations
+    setResults(newResults);
+    setShowResults(true);
+
+    // GSAP feedback animations per item
     setTimeout(() => {
-      exercise.items.forEach(item => {
-        const isCorrect = newResults[item.id];
+      shuffled.forEach((item) => {
         const el = document.querySelector(`[data-item-id="${item.id}"]`);
-        if (el) {
-          if (isCorrect) {
-            gsap.fromTo(el, 
-              { scale: 1, boxShadow: '0 0 0 rgba(34,197,94,0)' }, 
-              { scale: 1.05, boxShadow: '0 0 20px rgba(34,197,94,0.5)', duration: 0.3, yoyo: true, repeat: 1, ease: "power2.out" }
-            );
-          } else {
-            gsap.fromTo(el,
-              { x: -5 },
-              { x: 5, duration: 0.1, yoyo: true, repeat: 5, ease: "none" }
-            );
-          }
+        if (!el) return;
+        if (newResults[item.id]) {
+          gsap.fromTo(
+            el,
+            { scale: 1 },
+            { scale: 1.06, duration: 0.22, yoyo: true, repeat: 1, ease: "power2.out" }
+          );
+        } else {
+          gsap.fromTo(
+            el,
+            { x: 0 },
+            { x: 8, duration: 0.08, yoyo: true, repeat: 5, ease: "none" }
+          );
         }
       });
-    }, 50);
+    }, 100);
 
-    // If all placed and all correct, or user wants to finish -> route to result
-    const isAllPlaced = exercise.items.every(item => placements[item.id]);
-    
-    if (isAllPlaced) {
-      setTimeout(() => {
-        // Save to sessionStorage to pass to result page
-        sessionStorage.setItem(`result_${exercise.id}`, JSON.stringify({
-          correct: correctCount,
-          total: exercise.items.length
-        }));
-        setLocation(`/result/${exercise.id}`);
-      }, 1500);
-    }
+    // Navigate to result after short delay
+    setTimeout(() => {
+      sessionStorage.setItem(
+        `result_${exercise.id}`,
+        JSON.stringify({ correct: correctCount, total: shuffled.length })
+      );
+      setLocation(`/result/${exercise.id}`);
+    }, 1800);
   };
 
   const handleReset = () => {
+    if (!exercise) return;
+    const s = [...exercise.items].sort(() => Math.random() - 0.5);
+    setShuffled(s);
     setPlacements({});
-    setCheckMode(false);
+    setCurrentIndex(0);
+    setShowResults(false);
     setResults({});
   };
 
-  if (loading) return (
-    <div className="flex-1 flex items-center justify-center bg-background">
-      <div className="w-12 h-12 rounded-full border-4 border-primary border-t-transparent animate-spin"></div>
-    </div>
-  );
+  // ── Derived state ──────────────────────────────────────────────────────────
+  const allPlaced = exercise ? currentIndex >= shuffled.length : false;
+  const currentItem = !allPlaced ? shuffled[currentIndex] : null;
+  const progress = exercise ? Math.min(currentIndex, shuffled.length) : 0;
+  const total = shuffled.length;
 
-  if (!exercise) return (
-    <div className="flex-1 flex items-center justify-center flex-col gap-4">
-      <h2 className="text-2xl font-bold">Egzersiz bulunamadı</h2>
-      <Button onClick={() => setLocation("/dashboard")}>Dashboard'a Dön</Button>
-    </div>
-  );
+  // ── Loading / error ────────────────────────────────────────────────────────
+  if (loading) {
+    return (
+      <div className="flex-1 flex items-center justify-center bg-background">
+        <div className="w-12 h-12 rounded-full border-4 border-primary border-t-transparent animate-spin" />
+      </div>
+    );
+  }
 
-  const poolItems = exercise.items.filter(item => !placements[item.id]);
-  const allPlaced = poolItems.length === 0;
+  if (!exercise) {
+    return (
+      <div className="flex-1 flex items-center justify-center flex-col gap-4">
+        <h2 className="text-2xl font-bold">Egzersiz bulunamadı</h2>
+        <Button onClick={() => setLocation("/dashboard")}>Dashboard'a Dön</Button>
+      </div>
+    );
+  }
 
   return (
-    <div className="flex-1 flex flex-col bg-background/50 h-[calc(100vh-64px)] overflow-hidden">
-      {/* Header */}
-      <div className="px-4 py-4 border-b bg-card shrink-0 flex items-center justify-between">
-        <div className="flex items-center gap-4">
-          <Button variant="ghost" size="icon" onClick={() => setLocation("/dashboard")} className="text-muted-foreground">
+    <div className="flex-1 flex flex-col bg-background min-h-0">
+      {/* ── Header ── */}
+      <div className="px-4 py-3 border-b bg-card shrink-0 flex items-center justify-between gap-4">
+        <div className="flex items-center gap-3 min-w-0">
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={() => setLocation("/dashboard")}
+            className="text-muted-foreground shrink-0"
+          >
             <ChevronLeft className="w-5 h-5" />
           </Button>
-          <div>
-            <h1 className="font-bold text-lg leading-tight">{exercise.title}</h1>
-            <p className="text-xs text-muted-foreground">{exercise.items.length} Terim</p>
+          <div className="min-w-0">
+            <h1 className="font-bold text-base leading-tight truncate">{exercise.title}</h1>
+            <p className="text-xs text-muted-foreground">
+              {progress}/{total} terim
+            </p>
           </div>
         </div>
-        
-        <div className="flex gap-2">
-          <Button variant="outline" size="sm" onClick={handleReset} className="gap-2 hidden sm:flex">
-            <RefreshCw className="w-4 h-4" /> Sıfırla
+
+        <div className="flex gap-2 shrink-0">
+          <Button variant="outline" size="sm" onClick={handleReset} className="gap-1.5">
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Sıfırla</span>
           </Button>
-          <Button 
-            onClick={handleCheck} 
-            disabled={checkMode && allPlaced} 
-            className={`gap-2 font-bold px-6 shadow-md transition-all ${allPlaced ? 'bg-green-600 hover:bg-green-700 text-white' : ''}`}
-          >
-            <Check className="w-4 h-4" /> {allPlaced ? "Sonucu Gör" : "Kontrol Et"}
-          </Button>
+          {allPlaced && !showResults && (
+            <Button onClick={handleCheck} className="gap-1.5 font-bold shadow-md">
+              <Check className="w-4 h-4" /> Kontrol Et
+            </Button>
+          )}
         </div>
       </div>
 
-      <DndContext 
-        sensors={sensors} 
+      {/* ── Progress bar ── */}
+      <div className="h-1.5 bg-muted shrink-0">
+        <motion.div
+          className="h-full bg-primary rounded-full"
+          animate={{ width: total > 0 ? `${(progress / total) * 100}%` : "0%" }}
+          transition={{ duration: 0.35, ease: "easeOut" }}
+        />
+      </div>
+
+      <DndContext
+        sensors={sensors}
         collisionDetection={closestCenter}
         onDragStart={handleDragStart}
         onDragEnd={handleDragEnd}
       >
-        <div className="flex-1 overflow-auto flex flex-col p-4 gap-6">
-          
-          {/* Pool Section */}
-          <div className="shrink-0 max-w-5xl mx-auto w-full">
-            <div className="mb-2 font-medium text-sm text-muted-foreground flex justify-between">
-              <span>Havuz ({poolItems.length})</span>
-              <span>Kalan terimleri aşağıdaki uygun kategorilere sürükleyin</span>
+        <div className="flex-1 flex flex-col gap-6 p-4 overflow-auto min-h-0">
+          {/* ── Current card zone ── */}
+          <div className="shrink-0 flex flex-col items-center gap-3 pt-2">
+            <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">
+              {allPlaced ? "Tüm terimler yerleştirildi" : "Uygun kategoriye sürükle"}
+            </p>
+
+            <div ref={cardRef} className="w-full flex justify-center">
+              <AnimatePresence mode="wait">
+                {currentItem ? (
+                  <CurrentCard key={currentItem.id} item={currentItem} />
+                ) : (
+                  <motion.div
+                    key="done"
+                    initial={{ opacity: 0, scale: 0.85 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    className="flex flex-col items-center gap-3 py-6"
+                  >
+                    <div className="w-16 h-16 rounded-full bg-primary/10 border-2 border-primary flex items-center justify-center">
+                      <Check className="w-8 h-8 text-primary" />
+                    </div>
+                    <p className="text-sm font-semibold text-muted-foreground">
+                      Tüm terimler yerleştirildi
+                    </p>
+                    {!showResults && (
+                      <Button onClick={handleCheck} size="lg" className="mt-1 font-bold px-8 shadow-lg">
+                        <Check className="w-4 h-4 mr-2" /> Kontrol Et
+                      </Button>
+                    )}
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </div>
-            <PoolDroppable items={poolItems} />
           </div>
 
-          {/* Categories Section */}
-          <div className="flex-1 overflow-x-auto pb-4">
-            <div className="flex gap-4 h-full min-h-[300px] w-max mx-auto px-4">
-              {exercise.categories.map(category => {
-                const categoryItems = exercise.items.filter(item => placements[item.id] === category.id);
-                return (
-                  <DroppableCategory 
-                    key={category.id} 
-                    category={category} 
-                    items={categoryItems} 
-                    checkMode={checkMode}
-                    results={results}
-                  />
-                );
-              })}
-            </div>
+          {/* ── Category columns ── */}
+          <div className="flex-1 flex gap-3 min-h-[220px] overflow-x-auto pb-2">
+            {exercise.categories.map((category) => {
+              const catItems = shuffled.filter(
+                (item) => placements[item.id] === category.id
+              );
+              return (
+                <DroppableCategory
+                  key={category.id}
+                  category={category}
+                  items={catItems}
+                  showResults={showResults}
+                  results={results}
+                />
+              );
+            })}
           </div>
-
         </div>
 
-        <DragOverlay dropAnimation={{ duration: 200, easing: 'ease' }}>
-          {activeItem ? (
-            <div className="p-4 bg-primary text-primary-foreground border-primary rounded-xl shadow-xl font-bold w-[200px] text-center scale-105 rotate-2 cursor-grabbing">
+        {/* DragOverlay */}
+        <DragOverlay dropAnimation={{ duration: 180, easing: "ease" }}>
+          {activeItem && (
+            <div className="bg-primary text-primary-foreground rounded-2xl shadow-2xl px-8 py-5 font-bold text-base text-center max-w-xs rotate-2 scale-105 cursor-grabbing">
               {activeItem.text}
             </div>
-          ) : null}
+          )}
         </DragOverlay>
       </DndContext>
     </div>
