@@ -1,0 +1,27 @@
+kind = "web"
+previewPath = "/"
+title = "Kavram Eşleştirme Platformu"
+version = "1.0.0"
+id = "artifacts/kavram-eslestirme"
+router = "path"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 24306
+
+[services.development]
+run = "pnpm --filter @workspace/kavram-eslestirme run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/kavram-eslestirme", "run", "build" ]
+serve = "static"
+publicDir = "artifacts/kavram-eslestirme/dist/public"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "24306"
+BASE_PATH = "/"

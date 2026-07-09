@@ -1,6 +1,6 @@
-# [Project name]
+# Kavram Eşleştirme Platformu
 
-_Replace the heading above with the project's name, and this line with one sentence describing what this app does for users._
+Türk öğrenciler ve eğitimciler için Firebase tabanlı, sürükle-bırak kavram eşleştirme platformu — kullanıcılar kendi çalışma setlerini oluşturur ve oyunlaştırılmış yöntemle öğrenir.
 
 ## Run & Operate
 
