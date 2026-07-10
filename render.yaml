@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: kavram-eslestirme-api
+    env: node
+    buildCommand: pnpm install && pnpm run build
+    startCommand: pnpm --filter @workspace/api-server run start
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 10000
+      - key: DATABASE_URL
+        sync: false

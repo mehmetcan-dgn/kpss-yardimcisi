@@ -54,11 +54,15 @@ function DroppableCategory({
   items,
   showResults,
   results,
+  allCategories,
+  correctCategoryOf,
 }: {
   category: Category;
   items: Item[];
   showResults: boolean;
   results: Record<string, boolean>;
+  allCategories: Category[];
+  correctCategoryOf: Record<string, string>; // itemId → correctCategoryId
 }) {
   const { isOver, setNodeRef } = useDroppable({
     id: category.id,
@@ -87,41 +91,67 @@ function DroppableCategory({
       {/* Placed items */}
       <div className="flex-1 flex flex-col gap-2 p-3 min-h-[120px]">
         <AnimatePresence>
-          {items.map((item) => (
-            <motion.div
-              key={item.id}
-              initial={{ opacity: 0, scale: 0.7, y: -10 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              transition={{ type: "spring", stiffness: 400, damping: 28 }}
-              className="relative"
-              data-item-id={item.id}
-            >
-              <div
-                className={`
-                  rounded-xl border px-3 py-2 text-sm font-medium text-center transition-colors
-                  ${
-                    showResults
-                      ? results[item.id]
-                        ? "border-green-500 bg-green-500/10 text-green-700 dark:text-green-400"
-                        : "border-red-500 bg-red-500/10 text-red-700 dark:text-red-400"
-                      : "border-border bg-background"
-                  }
-                `}
+          {items.map((item) => {
+            const isCorrect = results[item.id];
+            const correctCatLabel = !isCorrect
+              ? allCategories.find((c) => c.id === correctCategoryOf[item.id])?.label
+              : null;
+
+            return (
+              <motion.div
+                key={item.id}
+                initial={{ opacity: 0, scale: 0.7, y: -10 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                transition={{ type: "spring", stiffness: 400, damping: 28 }}
+                className="relative"
+                data-item-id={item.id}
               >
-                {item.text}
-              </div>
-              {showResults && (
-                <span
+                <div
                   className={`
-                    absolute -right-2 -top-2 w-5 h-5 rounded-full flex items-center justify-center text-white text-xs font-bold
-                    ${results[item.id] ? "bg-green-500" : "bg-red-500"}
+                    rounded-xl border px-3 py-2 text-sm font-medium text-center transition-colors
+                    ${
+                      showResults
+                        ? isCorrect
+                          ? "border-green-500 bg-green-500/10 text-green-700 dark:text-green-400"
+                          : "border-red-500 bg-red-500/10 text-red-700 dark:text-red-400"
+                        : "border-border bg-background"
+                    }
                   `}
                 >
-                  {results[item.id] ? "✓" : "✗"}
-                </span>
-              )}
-            </motion.div>
-          ))}
+                  {item.text}
+                </div>
+
+                {/* Correct/wrong indicator dot */}
+                {showResults && (
+                  <span
+                    className={`
+                      absolute -right-2 -top-2 w-5 h-5 rounded-full flex items-center justify-center text-white text-xs font-bold
+                      ${isCorrect ? "bg-green-500" : "bg-red-500"}
+                    `}
+                  >
+                    {isCorrect ? "✓" : "✗"}
+                  </span>
+                )}
+
+                {/* Correct-answer badge for wrong items */}
+                {showResults && !isCorrect && correctCatLabel && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 4 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ delay: 0.15 }}
+                    className="mt-1 flex justify-center"
+                  >
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500 text-white text-[11px] font-semibold shadow-sm">
+                      <svg className="w-3 h-3 shrink-0" viewBox="0 0 12 12" fill="none">
+                        <path d="M2 6l3 3 5-5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/>
+                      </svg>
+                      {correctCatLabel}
+                    </span>
+                  </motion.div>
+                )}
+              </motion.div>
+            );
+          })}
         </AnimatePresence>
 
         {items.length === 0 && (
@@ -267,14 +297,16 @@ export default function Play() {
       });
     }, 100);
 
-    // Navigate to result after short delay
-    setTimeout(() => {
-      sessionStorage.setItem(
-        `result_${exercise.id}`,
-        JSON.stringify({ correct: correctCount, total: shuffled.length })
-      );
-      setLocation(`/result/${exercise.id}`);
-    }, 1800);
+    // Store score immediately so the user can navigate when ready
+    sessionStorage.setItem(
+      `result_${exercise.id}`,
+      JSON.stringify({ correct: correctCount, total: shuffled.length })
+    );
+  };
+
+  const handleGoToResult = () => {
+    if (!exercise) return;
+    setLocation(`/result/${exercise.id}`);
   };
 
   const handleReset = () => {
@@ -292,6 +324,10 @@ export default function Play() {
   const currentItem = !allPlaced ? shuffled[currentIndex] : null;
   const progress = exercise ? Math.min(currentIndex, shuffled.length) : 0;
   const total = shuffled.length;
+
+  // itemId → correctCategoryId lookup (for wrong-answer badge)
+  const correctCategoryOf: Record<string, string> = {};
+  shuffled.forEach((item) => { correctCategoryOf[item.id] = item.correctCategoryId; });
 
   // ── Loading / error ────────────────────────────────────────────────────────
   if (loading) {
@@ -342,6 +378,11 @@ export default function Play() {
               <Check className="w-4 h-4" /> Kontrol Et
             </Button>
           )}
+          {showResults && (
+            <Button onClick={handleGoToResult} className="gap-1.5 font-bold shadow-md bg-emerald-600 hover:bg-emerald-700 text-white">
+              Sonuçları Gör →
+            </Button>
+          )}
         </div>
       </div>
 
@@ -389,6 +430,11 @@ export default function Play() {
                         <Check className="w-4 h-4 mr-2" /> Kontrol Et
                       </Button>
                     )}
+                    {showResults && (
+                      <p className="text-xs text-muted-foreground mt-1">
+                        Analizi tamamladıktan sonra sonuçları görebilirsin
+                      </p>
+                    )}
                   </motion.div>
                 )}
               </AnimatePresence>
@@ -408,6 +454,8 @@ export default function Play() {
                   items={catItems}
                   showResults={showResults}
                   results={results}
+                  allCategories={exercise.categories}
+                  correctCategoryOf={correctCategoryOf}
                 />
               );
             })}
